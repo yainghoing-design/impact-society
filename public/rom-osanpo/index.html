@@ -66,7 +66,7 @@ button:focus-visible { outline: 3px solid var(--tan); outline-offset: 3px; }
           <h1><span>ロムと</span><span>シェパードの</span><span>おさんぽ</span></h1>
           <ul class="how">
             <li>画面を<b>上下にスライド</b>すると進みます</li>
-            <li><b>ゆっくり</b>で歩く、<b>はやく</b>で走る、<b>思いきり</b>で全力疾走</li>
+            <li><b>ゆっくり</b>で歩く、<b>はやく</b>で走る、<b>思いきり</b>で全力疾走。速く送るほど加速します</li>
             <li>下へ送るとこちらへ、上へ送ると向こうへ</li>
             <li>止まると座って、そのうち寝ます</li>
           </ul>
@@ -83,12 +83,13 @@ button:focus-visible { outline: 3px solid var(--tan); outline-offset: 3px; }
 // ================= 設定 =================
 const TRACK = 80000;                 // スクロールできる長さ（真ん中から始めるので上下どちらへも進める）
 const WALK_RUN = [380, 640];         // この速さ（px/秒）のあいだで歩き→走りへ
-const RUN_SPRINT = [1500, 2100];     // このあいだで走り→全力疾走へ
+const RUN_SPRINT = [1100, 1700];     // このあいだで走り→全力疾走へ
+const BOOST = [1700, 4500];          // さらに速く送るほど、全力疾走が激しくなる
 // 絵ごとの骨組み: leg=脚の付け根、paw=足先の始まり（どちらも絵の高さに対する割合）
 const PETS = {
-  rom: { x: -0.18, height: 158, lag: 0.075, sleepAfter: 6, pitch: 950, vol: 0.55, maxHz: 4.2,
+  rom: { x: -0.18, height: 158, lag: 0.075, sleepAfter: 6, pitch: 950, vol: 0.55, maxHz: 4.6,
     front: { leg: 0.72, paw: 0.93 }, back: { leg: 0.74, paw: 0.93 }, sitH: 0.8, sleepH: 0.5 },
-  dog: { x: 0.17, height: 250, lag: 0.055, sleepAfter: 9, pitch: 230, vol: 1, maxHz: 3.6,
+  dog: { x: 0.17, height: 250, lag: 0.055, sleepAfter: 9, pitch: 230, vol: 1, maxHz: 3.8,
     front: { leg: 0.70, paw: 0.92 }, back: { leg: 0.66, paw: 0.93 }, sitH: 0.86, sleepH: 0.42 },
 };
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -153,33 +154,37 @@ function stepPet(p, scrollV, dt, t) {
   if (p.face !== p.shown) { p.turn -= dt * 9; if (p.turn <= 0) { p.shown = p.face; } }
   if (p.face === p.shown && p.turn < 1) p.turn = Math.min(1, Math.abs(p.turn) + dt * 9);
 
-  const run = smooth(WALK_RUN[0], WALK_RUN[1], speed), sprint = smooth(RUN_SPRINT[0], RUN_SPRINT[1], speed);
-  // 歩幅は速いほど伸びる。足の運びは進んだ距離に合わせるので、足が地面をすべらない
-  const stride = h * (1.15 + 1.5 * run + 2.1 * sprint);
-  const hz = Math.min(speed / stride, c.maxHz * (0.55 + 0.45 * run));
+  const run = smooth(WALK_RUN[0], WALK_RUN[1], speed), sprint = smooth(RUN_SPRINT[0], RUN_SPRINT[1], speed), boost = smooth(BOOST[0], BOOST[1], speed);
+  // 歩幅も足の回転も、送る速さに合わせて上がる。足の運びは進んだ距離に合わせるので、足が地面をすべらない
+  const stride = h * (1.15 + 1.5 * run + 1.6 * sprint + 1.2 * boost);
+  const hz = Math.min(speed / stride, c.maxHz * (0.45 + 0.3 * run + 0.25 * sprint + 0.2 * boost));
   if (moving) p.phase += hz * dt;
   const a = TAU * p.phase, on = smooth(18, 90, speed);
-  // 歩き・走りは左右交互、全力疾走は両足をそろえて跳ぶ
-  const offR = Math.PI - (Math.PI - 0.8) * sprint;
-  const amp = (0.2 + 0.2 * run + 0.16 * sprint) * on;
-  const L = Math.max(0, Math.sin(a)) ** 0.8 * amp, R = Math.max(0, Math.sin(a - offR)) ** 0.8 * amp;
+  // 歩き・走りは左右交互、全力疾走は両足をそろえてかき込む
+  const offR = Math.PI - (Math.PI - 0.7) * sprint;
+  const amp = (0.2 + 0.22 * run + 0.2 * sprint) * on;
+  const L = Math.max(0, Math.sin(a)) ** 0.7 * amp, R = Math.max(0, Math.sin(a - offR)) ** 0.7 * amp;
   if (p.liftL > 0.02 && L <= 0.02 || p.liftR > 0.02 && R <= 0.02) footfall(p, run, sprint);
   p.liftL = L; p.liftR = R;
-  const hop = Math.max(0, Math.sin(a - 0.4));
-  const bob = h * on * ((1 - sprint) * (0.012 + 0.03 * run) * (1 - Math.cos(2 * a)) / 2 + sprint * 0.13 * hop);
-  const roll = Math.sin(a) * (1.3 + 2 * run) * (1 - sprint) * on;
-  const sway = -Math.sin(a) * (0.02 + 0.015 * run) * (1 - sprint) * on;
-  const sy = 1 + sprint * 0.07 * (hop - 0.45) + run * (1 - sprint) * 0.012 * Math.sin(2 * a) + (1 - on) * 0.008 * Math.sin(t * 2.2);
-  return { h, bob: reduceMotion ? 0 : bob, roll: reduceMotion ? 0 : roll, sway: reduceMotion ? 0 : sway, sy: reduceMotion ? 1 : sy, L, R, run, sprint, speed };
+  // 全力疾走の1周期: 宙に浮く → 着地で深く沈む → 蹴り出して伸びる
+  const hop = Math.max(0, Math.sin(a - 0.4)), land = Math.max(0, -Math.sin(a - 0.4)) ** 1.4;
+  const bob = h * on * ((1 - sprint) * (0.014 + 0.04 * run) * (1 - Math.cos(2 * a)) / 2 + sprint * (0.13 + 0.08 * boost) * hop);
+  const crouch = on * (sprint * (0.2 + 0.08 * boost) * land + run * (1 - sprint) * 0.07 * (1 + Math.cos(2 * a)) / 2);
+  const roll = Math.sin(a) * (1.3 + 2.4 * run) * (1 - sprint) * on;
+  const sway = -Math.sin(a) * (0.02 + 0.02 * run) * (1 - sprint) * on;
+  const sy = 1 + sprint * 0.1 * (hop - 0.4) + (1 - on) * 0.008 * Math.sin(t * 2.2);
+  const z = reduceMotion ? 0 : 1;
+  return { h, bob: bob * z, roll: roll * z, sway: sway * z, crouch: crouch * z, sy: z ? sy : 1, L, R, run, sprint, boost, speed, dir: Math.sign(p.v) };
 }
 
 function drawPet(p, m) {
   const c = p.cfg, x = W / 2 + c.x * roadW, y = H * 0.6 + p.o;
   const resting = p.idle > 2.6, asleep = p.idle > c.sleepAfter;
   p.rest += ((resting ? 1 : 0) - p.rest) * 0.25;
-  // 影
-  cx.fillStyle = "rgba(35,35,35,.16)";
-  cx.beginPath(); cx.ellipse(x, y, m.h * (resting ? 0.36 : 0.2) * (1 - m.bob / m.h * 2.5), m.h * 0.045, 0, 0, TAU); cx.fill();
+  // 影（宙に浮くほど小さく薄く）
+  const air = m.bob / m.h;
+  cx.fillStyle = `rgba(35,35,35,${(0.17 * (1 - air * 3)).toFixed(3)})`;
+  cx.beginPath(); cx.ellipse(x, y, m.h * (resting ? 0.36 : 0.2) * (1 - air * 2.5), m.h * 0.045, 0, 0, TAU); cx.fill();
   cx.save(); cx.translate(x, y - m.bob);
   if (resting) {
     const im = p.img[asleep ? "sleep" : "sit"]; if (!im.naturalWidth) { cx.restore(); return; }
@@ -190,25 +195,33 @@ function drawPet(p, m) {
   }
   const im = p.img[p.shown]; if (!im.naturalWidth) { cx.restore(); return; }
   const rig = c[p.shown], w = im.naturalWidth, ih = im.naturalHeight, k = m.h / ih;
-  cx.rotate(m.roll * Math.PI / 180); cx.scale(Math.max(0.05, p.turn) / m.sy, m.sy);
-  const yL = Math.round(ih * rig.leg), yP = Math.round(ih * rig.paw), legH = yP - yL, pawH = ih - yP, STEP = 2, PAD = 40;
+  const yL = Math.round(ih * rig.leg), yP = Math.round(ih * rig.paw), legH = yP - yL, pawH = ih - yP, STEP = 2, PAD = 40, TOP = 80;
   // 継ぎ目が出ないよう、いったん絵と同じ解像度の下書きに組み立ててから画面へ写す
   const buf = p.buf || (p.buf = document.createElement("canvas")), bx = buf.getContext("2d");
-  if (buf.width !== w + PAD * 2 || buf.height !== ih) { buf.width = w + PAD * 2; buf.height = ih; } else bx.clearRect(0, 0, buf.width, ih);
-  // 上半身: 横の細い帯に分け、頭へ向かうほど大きく揺らす
-  const shear = m.sway * w;
+  if (buf.width !== w + PAD * 2 || buf.height !== ih + TOP) { buf.width = w + PAD * 2; buf.height = ih + TOP; } else bx.clearRect(0, 0, buf.width, buf.height);
+  // 沈み込み: 脚がたたまれ、そのぶん胴が下がる。頭は体の上下を打ち消して、ほぼ水平に保つ
+  const sink = legH * m.crouch, headDy = m.bob / k * 0.45 - sink * 0.55, shear = m.sway * w;
   for (let sy = 0; sy < yL; sy += STEP) {
-    const sh = Math.min(STEP, yL - sy);
-    bx.drawImage(im, 0, sy, w, sh, PAD + shear * (1 - sy / yL) ** 1.5, sy, w, sh);
+    const sh = Math.min(STEP, yL - sy), f = sy / yL;
+    bx.drawImage(im, 0, sy, w, sh, PAD + shear * (1 - f) ** 1.5, TOP + sy + sink + headDy * (1 - smooth(0.2, 0.6, f)), w, sh + 1);
   }
-  // 脚: 縦の細い帯に分け、左右それぞれの上げ具合でたたむ。足先は形を保ったまま持ち上げる
+  // 脚: 縦の細い帯に分け、左右それぞれの上げ具合でたたむ。上げた足先は手前へ出るぶん少し大きく
+  const top = TOP + yL + sink, stand = legH - sink;
   for (let sx = 0; sx < w; sx += STEP) {
     const sw = Math.min(STEP, w - sx), mix = smooth(0.38, 0.62, sx / w), lift = m.L * (1 - mix) + m.R * mix;
-    const dh = legH * (1 - lift);
-    bx.drawImage(im, sx, yL, sw, legH, PAD + sx, yL, sw, dh + 1);
-    bx.drawImage(im, sx, yP, sw, pawH, PAD + sx, yL + dh, sw, pawH);
+    const ph = pawH * (1 + 0.3 * lift), dh = Math.max(4, stand * (1 - lift) - (ph - pawH));
+    bx.drawImage(im, sx, yL, sw, legH, PAD + sx, top, sw, dh + 1);
+    bx.drawImage(im, sx, yP, sw, pawH, PAD + sx, top + dh, sw, ph);
   }
-  cx.drawImage(buf, -buf.width * k / 2, -ih * k, buf.width * k, ih * k);
+  cx.rotate(m.roll * Math.PI / 180); cx.scale(Math.max(0.05, p.turn) / m.sy, m.sy);
+  const bw = buf.width * k, bh = buf.height * k;
+  // 残像: 全力疾走では進む向きの後ろに薄く尾を引く
+  if (m.sprint > 0.3 && !reduceMotion) for (let i = 2; i >= 1; i--) {
+    cx.globalAlpha = 0.16 * m.sprint / i;
+    cx.drawImage(buf, -bw / 2, -bh - m.dir * m.h * (0.06 + 0.07 * m.boost) * i, bw, bh);
+  }
+  cx.globalAlpha = 1;
+  cx.drawImage(buf, -bw / 2, -bh, bw, bh);
   cx.restore();
 }
 
@@ -217,9 +230,9 @@ const puffs = [];
 function footfall(p, run, sprint) {
   stepSound(p, run, sprint);
   if (run > 0.5 && !reduceMotion && puffs.length < 24)
-    puffs.push({ x: W / 2 + p.cfg.x * roadW + (Math.random() - 0.5) * p.cfg.height * U * 0.3, y: H * 0.6 + p.o, age: 0, r: (5 + 5 * sprint) * U });
+    puffs.push({ x: W / 2 + p.cfg.x * roadW + (Math.random() - 0.5) * p.cfg.height * U * 0.3, y: H * 0.6 + p.o, age: 0, r: (5 + 7 * sprint) * U });
 }
-function drawFx(scrollV, dt, sprintAll) {
+function drawFx(scrollV, dt, sprintAll, boost) {
   cx.lineWidth = 2.5; cx.strokeStyle = "#232323"; cx.fillStyle = "#F7F2E7";
   for (let i = puffs.length - 1; i >= 0; i--) {
     const q = puffs[i]; q.age += dt; q.y -= scrollV * dt;
@@ -228,11 +241,11 @@ function drawFx(scrollV, dt, sprintAll) {
     cx.beginPath(); cx.arc(q.x, q.y, q.r * (1 + q.age * 2.4), 0, TAU); cx.fill(); cx.stroke();
   }
   if (sprintAll > 0.05 && !reduceMotion) {
-    cx.globalAlpha = 0.5 * sprintAll; cx.lineWidth = 3; cx.lineCap = "round";
+    cx.globalAlpha = (0.45 + 0.35 * boost) * sprintAll; cx.lineWidth = 3; cx.lineCap = "round";
     const t = performance.now() / 1000, dir = Math.sign(scrollV);
-    for (let i = 0; i < 10; i++) {
-      const x = (i < 5 ? 0.04 + i * 0.035 : 0.96 - (i - 5) * 0.035) * W, len = (60 + (i * 37) % 70) * U;
-      const y = (((i * 0.37 + t * (1.6 + (i % 3) * 0.4)) % 1) * (H + len) - len);
+    for (let i = 0; i < 16; i++) {
+      const x = (i < 8 ? 0.03 + i * 0.03 : 0.97 - (i - 8) * 0.03) * W, len = (60 + (i * 37) % 70) * U * (1 + boost);
+      const y = (((i * 0.37 + t * (1.6 + (i % 3) * 0.4) * (1 + boost)) % 1) * (H + len) - len);
       const yy = dir > 0 ? H - y - len : y;
       cx.beginPath(); cx.moveTo(x, yy); cx.lineTo(x, yy + len); cx.stroke();
     }
@@ -291,7 +304,7 @@ function frame(now) {
 
   cx.setTransform(DPR, 0, 0, DPR, 0, 0); cx.clearRect(0, 0, W, H);
   const t = now / 1000, ms = pets.map(p => stepPet(p, vel, dt, t));
-  drawFx(vel, dt, Math.max(ms[0].sprint, ms[1].sprint));
+  drawFx(vel, dt, Math.max(ms[0].sprint, ms[1].sprint), Math.max(ms[0].boost, ms[1].boost));
   const order = pets.map((p, i) => i).sort((i, j) => pets[i].o - pets[j].o);
   for (const i of order) drawPet(pets[i], ms[i]);
 
