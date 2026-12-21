@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ロムとシェパードのおさんぽ</title>
+<meta name="claude:search" content="スクロールに合わせて三毛猫ロムとジャーマンシェパードが道を歩くミニゲーム。ゆっくりスクロールすると歩き、速くスクロールすると足音を立てて走り、止まると座って眠る。道ばたの魚と骨を集めてゴールを目指す。太いインクの輪郭と生成り色の紙の絵柄。スクロール連動アニメーション、おさんぽゲーム。">
+<meta name="theme-color" content="#F7F2E7">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* レイアウト: 画面いっぱいの固定ステージ。見えないスクロール量が、曲がりくねった道の上の進み具合になる。 */
+:root {
+  color-scheme: light;
+  --paper: #F7F2E7;
+  --ink: #232323;
+  --tan: #C98A4B;
+  --tan-light: #E7C08E;
+  --pink: #E8A0A0;
+  --brown: #5E4630;
+  --font-display: "Dela Gothic One", "Hiragino Kaku Gothic StdN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  --font-body: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); font-family: var(--font-body); font-weight: 500; }
+button { font: inherit; color: inherit; }
+
+#scroller { position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#scroller.locked { overflow: hidden; }
+#stage { position: sticky; top: 0; width: 100%; overflow: hidden; background: var(--paper); user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+#world { position: absolute; left: 0; top: 0; width: 100%; height: 0; will-change: transform; }
+#world svg { position: absolute; left: 0; overflow: visible; }
+
+.item { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.item svg { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); animation: float 1.6s ease-in-out infinite alternate; overflow: visible; }
+.item.got svg { animation: pop .45s ease-out forwards; }
+@keyframes float { from { translate: 0 0; } to { translate: 0 -7px; } }
+@keyframes pop { to { translate: 0 -46px; scale: 1.5; opacity: 0; } }
+
+.pet { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.pet .flip { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.pet img { position: absolute; left: 0; bottom: 0; transform-origin: 50% 100%; visibility: hidden; pointer-events: none; max-width: none; }
+.pet img.on { visibility: visible; }
+.pet .zzz { position: absolute; left: 0; top: 0; font-family: var(--font-display); font-size: 18px; white-space: nowrap; opacity: 0; transition: opacity .4s; }
+.pet.asleep .zzz { opacity: 1; animation: zzz 2.2s ease-in-out infinite; }
+@keyframes zzz { 0%,100% { translate: 0 0; } 50% { translate: 5px -9px; } }
+
+.dust { position: absolute; left: 0; top: 0; width: 14px; height: 14px; margin: -12px 0 0 -7px; border: 2.5px solid var(--ink); border-radius: 50%; background: var(--paper); animation: dust .5s ease-out forwards; pointer-events: none; }
+@keyframes dust { to { translate: var(--dx) -16px; scale: 1.9; opacity: 0; } }
+
+#hud { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; pointer-events: none; }
+.chip { display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 8px; background: var(--paper); border: 3px solid var(--ink); border-radius: 999px; box-shadow: 3px 3px 0 var(--ink); font-family: var(--font-display); font-size: 15px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.chip svg { display: block; overflow: visible; }
+#sound { margin-left: auto; pointer-events: auto; cursor: pointer; padding: 4px 12px; min-height: 36px; }
+#sound[aria-pressed="false"] { background: var(--tan-light); text-decoration: line-through; }
+button:focus-visible { outline: 3px solid var(--tan); outline-offset: 3px; }
+
+.panel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(247, 242, 231, .9); }
+.panel[hidden] { display: none; }
+.card { width: min(100%, 430px); max-height: 100%; overflow-y: auto; padding: 22px 22px 20px; background: var(--paper); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 7px 7px 0 var(--ink); display: flex; flex-direction: column; gap: 14px; }
+.card h1, .card h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(26px, 8vw, 36px); line-height: 1.2; text-wrap: balance; }
+.card h1 span { display: inline-block; }
+.card h1 small { display: block; font-size: .5em; color: var(--tan); letter-spacing: .08em; }
+.duo { display: flex; align-items: flex-end; justify-content: center; gap: 10px; height: 150px; }
+.duo img { height: 100%; width: auto; max-width: 48%; object-fit: contain; object-position: bottom; }
+.duo img.cat { height: 76%; }
+.how { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.6; }
+.how b { font-family: var(--font-display); font-weight: 400; background: var(--tan-light); padding: 0 6px; border-radius: 4px; }
+.go { align-self: stretch; padding: 12px 18px; background: var(--tan); border: 4px solid var(--ink); border-radius: 14px; box-shadow: 4px 4px 0 var(--ink); font-family: var(--font-display); font-size: 20px; cursor: pointer; }
+.go:active { translate: 3px 3px; box-shadow: 1px 1px 0 var(--ink); }
+.sign { margin: 0; font-size: 12px; color: var(--brown); text-align: right; letter-spacing: .06em; }
+.result { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 16px; }
+.result dt { color: var(--brown); }
+.result dd { margin: 0; font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .item svg, .pet.asleep .zzz { animation: none; }
+  .dust { display: none; }
+}
+</style>
+</head>
+<body>
+<div id="scroller" class="locked" tabindex="0" aria-label="おさんぽコース。スクロールで進みます">
+  <div id="track">
+    <div id="stage">
+      <div id="world"></div>
+
+      <div id="hud">
+        <div class="chip" aria-label="集めた魚"><svg width="30" height="20" viewBox="-15 -10 30 20"><use href="#fish"/></svg><span id="nFish">0/0</span></div>
+        <div class="chip" aria-label="集めた骨"><svg width="30" height="20" viewBox="-15 -10 30 20"><use href="#bone"/></svg><span id="nBone">0/0</span></div>
+        <div class="chip" aria-label="タイム"><span id="clock">0:00.0</span></div>
+        <button id="sound" class="chip" type="button" aria-pressed="true">音</button>
+      </div>
+
+      <div id="startPanel" class="panel">
+        <div class="card">
+          <h1><small>スクロールで歩く、走る</small><span>ロムと</span><span>シェパードの</span><span>おさんぽ</span></h1>
+          <div class="duo">
+            <img class="cat" src="sprites/rom_sit.webp" alt="座っている三毛猫ロム">
+            <img src="sprites/dog_sit.webp" alt="座っているジャーマンシェパード">
+          </div>
+          <ul class="how">
+            <li><b>ゆっくり</b>スクロールすると歩きます</li>
+            <li><b>はやく</b>スクロールすると走ります（足音つき）</li>
+            <li>止まると座って、そのうち寝ます</li>
+            <li>画面を<b>タップ</b>するとジャンプ</li>
+            <li>魚はロム、骨はシェパードが拾います</li>
+          </ul>
+          <button id="startBtn" class="go" type="button">おさんぽを始める</button>
+          <p class="sign">Yaing Hoing</p>
+        </div>
+      </div>
+
+      <div id="goalPanel" class="panel" hidden>
+        <div class="card">
+          <h2>ゴール！</h2>
+          <dl class="result">
+            <dt>タイム</dt><dd id="rTime"></dd>
+            <dt>魚</dt><dd id="rFish"></dd>
+            <dt>骨</dt><dd id="rBone"></dd>
+          </dl>
+          <button id="againBtn" class="go" type="button">もう一度おさんぽする</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="fish" stroke="#232323" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-13 0 C-7 -9 4 -9 9 0 C4 9 -7 9 -13 0 Z" fill="#E8A0A0"/>
+      <path d="M8 0 L14 -6 L14 6 Z" fill="#E8A0A0"/>
+      <circle cx="-7" cy="-1.5" r="1" fill="#232323"/>
+      <path d="M-2 -3 L0 0 L-2 3 M3 -2 L4.5 0 L3 2" fill="none" stroke-width="1.6"/>
+    </g>
+    <g id="bone" stroke="#232323" stroke-width="2.5" stroke-linejoin="round">
+      <path d="M-8 -3 C-9 -8 -15 -6 -12 -1 C-15 4 -9 8 -8 3 L8 3 C9 8 15 6 12 1 C15 -4 9 -8 8 -3 Z" fill="#FBF8F0"/>
+      <path d="M-4 1 L4 1" stroke-width="1.4" stroke-linecap="round"/>
+    </g>
+  </defs>
+</svg>
+
+<script>
+"use strict";
+// ================= 設定 =================
+const K = 0.36;            // スクロール1pxあたり、道が下へ進む量
+const LAMBDA = 250;        // 道のうねりの長さ（スクロールpx）
+const ITEM_EVERY = 420, ITEM_COUNT = 18, FIRST_ITEM = 520;
+const S_MAX = FIRST_ITEM + ITEM_EVERY * ITEM_COUNT + 260;
+const VMAX = 2600;         // 追いかける最高速度（スクロールpx/秒）
+const RUN_ON = 640, RUN_OFF = 460, MOVE_MIN = 25;
+
+// 切り出したスプライトの大きさ（px）。face は元絵の向き（1=右向き、-1=左向き）
+const PETS = {
+  rom: { face: 1, scale: 0.30, lead: 105, sleepAfter: 5, pitch: 950, vol: 0.6,
+    size: { walk: [359, 304], run: [419, 215], jump: [435, 321], sit: [247, 350], sleep: [345, 225] } },
+  dog: { face: -1, scale: 0.42, lead: -105, sleepAfter: 8, pitch: 230, vol: 1,
+    size: { walk: [413, 411], run: [444, 411], jump: [343, 425], sit: [279, 465], sleep: [426, 221] } },
+};
+const POSES = ["walk", "run", "jump", "sit", "sleep"];
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = id => document.getElementById(id);
+const scroller = $("scroller"), track = $("track"), stage = $("stage"), world = $("world");
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// ================= 道 =================
+let W = 0, H = 0, U = 1, anchorY = 0, pathCx = 0, pathA = 0;
+const pathX = s => pathCx + pathA * (Math.sin(s / LAMBDA) * 0.86 + Math.sin(s / (LAMBDA * 2.7) + 1.3) * 0.14);
+const pathDx = s => pathA * (Math.cos(s / LAMBDA) * 0.86 / LAMBDA + Math.cos(s / (LAMBDA * 2.7) + 1.3) * 0.14 / (LAMBDA * 2.7));
+const pathY = s => s * K;
+
+function rng(seed) { return () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296; }
+
+let items = [];
+function buildWorld() {
+  W = stage.clientWidth; H = scroller.clientHeight;
+  U = clamp(Math.min(W, 760) / 400, 0.85, 1.5);
+  anchorY = H * 0.6;
+  pathCx = W / 2; pathA = Math.min(W, 760) * 0.34;
+  stage.style.height = H + "px";
+  track.style.height = (S_MAX + H) + "px";
+
+  const top = -H, bottom = pathY(S_MAX) + H, roadW = 62 * U;
+  let d = "";
+  for (let s = -H / K; s <= S_MAX + 60; s += 12) d += (d ? "L" : "M") + pathX(s).toFixed(1) + " " + pathY(s).toFixed(1);
+  const r = rng(7);
+  let deco = "";
+  for (let i = 0; i < Math.round((bottom - top) / 34); i++) {
+    const y = top + r() * (bottom - top), x = 14 + r() * (W - 28), kind = r();
+    if (Math.abs(x - pathX(Math.min(y / K, S_MAX))) < roadW * 0.5 + 34 * U) continue;
+    const t = `transform="translate(${x.toFixed(0)} ${y.toFixed(0)}) scale(${(U * (0.8 + r() * 0.5)).toFixed(2)})"`;
+    if (kind < 0.62) deco += `<path ${t} d="M-9 0 L-13 -13 M-3 0 L-3 -19 M4 0 L8 -15 M10 0 L16 -8" />`;
+    else if (kind < 0.82) deco += `<g ${t}><path d="M0 0 L0 -16"/><circle cx="0" cy="-20" r="6" fill="#E8A0A0"/><circle cx="0" cy="-20" r="1.6" fill="#232323" stroke="none"/></g>`;
+    else deco += `<g ${t}><path d="M-15 0 C-15 -14 13 -17 16 0 Z" fill="#E9E2D3"/><path d="M-4 -9 L3 -3 M2 -11 L9 -5" stroke-width="1.6"/></g>`;
+  }
+  const gx = pathX(S_MAX), gy = pathY(S_MAX);
+  world.innerHTML = `<svg width="${W}" height="${bottom - top}" viewBox="0 ${top} ${W} ${bottom - top}" style="top:${top}px" aria-hidden="true">
+    <path d="${d}" fill="none" stroke="#232323" stroke-width="${roadW + 7}" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="#EBD3AE" stroke-width="${roadW}" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${d}" fill="none" stroke="#C98A4B" stroke-width="3" stroke-dasharray="3 22" stroke-linecap="round" opacity=".8"/>
+    <g fill="none" stroke="#232323" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${deco}</g>
+    <g transform="translate(${W / 2} ${-anchorY + 86 + (W < 520 ? 44 : 0)})" font-family="Dela Gothic One, sans-serif" text-anchor="middle" fill="#232323">
+      <text font-size="${15 * U}">下へスクロール</text><path d="M0 12 L0 34 M-8 26 L0 35 L8 26" fill="none" stroke="#232323" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g transform="translate(${gx} ${gy}) scale(${U})" stroke="#232323" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-58 14 L58 14" stroke-dasharray="9 9" stroke-width="8"/>
+      <path d="M46 14 L46 -92"/><path d="M46 -92 L-14 -76 L46 -58 Z" fill="#C98A4B"/>
+      <text x="0" y="60" font-family="Dela Gothic One, sans-serif" font-size="24" text-anchor="middle" fill="#232323" stroke="none">GOAL</text>
+    </g>
+  </svg>`;
+
+  items.forEach(it => {
+    const el = document.createElement("div");
+    el.className = "item" + (it.got ? " got" : "");
+    el.style.transform = `translate(${pathX(it.s)}px, ${pathY(it.s) - 16 * U}px)`;
+    el.innerHTML = `<svg width="${42 * U}" height="${28 * U}" viewBox="-15 -10 30 20"><use href="#${it.kind}"/></svg>`;
+    world.appendChild(el); it.el = el;
+  });
+  for (const p of Object.values(pets)) { world.appendChild(p.el); sizePet(p); }
+}
+
+// ================= キャラクター =================
+const pets = {};
+for (const [name, cfg] of Object.entries(PETS)) {
+  const el = document.createElement("div"); el.className = "pet";
+  const flip = document.createElement("div"); flip.className = "flip"; el.appendChild(flip);
+  const imgs = {};
+  for (const pose of POSES) {
+    const im = new Image(); im.src = `sprites/${name}_${pose}.webp`; im.alt = ""; im.draggable = false;
+    flip.appendChild(im); imgs[pose] = im;
+  }
+  const zzz = document.createElement("div"); zzz.className = "zzz"; zzz.textContent = "z z z"; zzz.setAttribute("aria-hidden", "true"); el.appendChild(zzz);
+  pets[name] = { name, cfg, el, flip, imgs, zzz, s: cfg.lead, v: 0, dir: 1, phase: 0, idle: 99, running: false, jump: -1, pose: "" };
+}
+function sizePet(p) {
+  for (const pose of POSES) {
+    const [w, h] = p.cfg.size[pose], dw = w * p.cfg.scale * U;
+    Object.assign(p.imgs[pose].style, { width: dw + "px", height: h * p.cfg.scale * U + "px", marginLeft: -dw / 2 + "px" });
+  }
+  p.zzz.style.transform = `translate(${20 * U}px, ${-p.cfg.size.sleep[1] * p.cfg.scale * U - 26}px)`;
+}
+function setPose(p, pose) {
+  if (p.pose === pose) return;
+  if (p.pose) p.imgs[p.pose].classList.remove("on");
+  p.imgs[pose].classList.add("on"); p.pose = pose;
+  p.el.classList.toggle("asleep", pose === "sleep");
+}
+
+function updatePet(p, scrollS, dt) {
+  const target = clamp(scrollS + p.cfg.lead, p.cfg.lead, S_MAX + p.cfg.lead * 0.4);
+  p.v = clamp((target - p.s) * 6, -VMAX, VMAX);
+  const before = p.s;
+  p.s += p.v * dt;
+  const reach = H * 0.36 / K;                       // 画面の外へ置いていかれないように
+  p.s = clamp(p.s, scrollS - reach, scrollS + reach);
+  collect(p, before, p.s);
+
+  const speed = Math.abs(p.v), moving = speed > MOVE_MIN;
+  p.running = moving && speed > (p.running ? RUN_OFF : RUN_ON);
+  p.idle = moving ? 0 : p.idle + dt;
+  const slope = pathDx(p.s) * LAMBDA / pathA;
+  if (moving && Math.abs(slope) > 0.14) p.dir = Math.sign(slope * p.v);
+
+  let lift = 0, tilt = 0, pose;
+  if (p.jump >= 0) {
+    p.jump += dt;
+    const T = 0.55, t = p.jump / T;
+    if (t >= 1) p.jump = -1; else if (t > 0) { lift = Math.sin(Math.PI * t) * 78 * U; tilt = (0.5 - t) * -14; }
+    pose = t > 0 && t < 1 ? "jump" : null;
+  }
+  if (!pose) {
+    if (moving) {
+      const hz = p.running ? clamp(speed / 260, 4, 7.5) : clamp(speed / 170, 1.6, 4);
+      const prev = p.phase; p.phase += hz * dt;
+      if (Math.floor(p.phase) !== Math.floor(prev)) footstep(p);
+      if (!reduceMotion) {
+        const w = Math.sin(Math.PI * (p.phase % 1));
+        lift = w * (p.running ? 9 : 4) * U;
+        tilt = Math.sin(Math.PI * 2 * p.phase * 0.5) * (p.running ? 5 : 2.5);
+      }
+      pose = p.running ? "run" : "walk";
+    } else pose = p.idle > p.cfg.sleepAfter ? "sleep" : p.idle > 0.22 ? "sit" : (p.pose === "run" || p.pose === "jump" ? "walk" : p.pose || "sit");
+  }
+  setPose(p, pose);
+  const x = pathX(p.s), y = pathY(p.s);
+  p.el.style.transform = `translate(${x.toFixed(1)}px, ${(y - lift).toFixed(1)}px)`;
+  p.el.style.zIndex = 10 + Math.round(p.s / 10 + 1000);
+  p.flip.style.transform = `scaleX(${p.dir * p.cfg.face}) rotate(${tilt.toFixed(2)}deg)`;
+}
+
+function footstep(p) {
+  if (p.running) { stepSound(p, true); if (!reduceMotion) dust(p); }
+  else stepSound(p, false);
+}
+let dustCount = 0;
+function dust(p) {
+  if (dustCount > 14) return;
+  const d = document.createElement("div"); d.className = "dust"; dustCount++;
+  d.style.left = pathX(p.s) - p.dir * 26 * U * p.cfg.scale / 0.3 + "px";
+  d.style.top = pathY(p.s) + "px";
+  d.style.setProperty("--dx", -p.dir * 22 + "px");
+  d.addEventListener("animationend", () => { d.remove(); dustCount--; });
+  world.appendChild(d);
+}
+
+// ================= アイテムとゴール =================
+for (let i = 0; i < ITEM_COUNT; i++) items.push({ s: FIRST_ITEM + i * ITEM_EVERY, kind: i % 2 ? "bone" : "fish", got: false });
+const total = { fish: items.filter(i => i.kind === "fish").length, bone: items.filter(i => i.kind === "bone").length };
+let got = { fish: 0, bone: 0 }, elapsed = 0, timing = false, finished = false, started = false;
+
+function collect(p, a, b) {
+  const kind = p.name === "rom" ? "fish" : "bone", lo = Math.min(a, b) - 30, hi = Math.max(a, b) + 30;
+  for (const it of items) if (!it.got && it.kind === kind && it.s >= lo && it.s <= hi) {
+    it.got = true; got[kind]++; it.el.classList.add("got"); chime(kind === "fish" ? 1320 : 990); drawHud();
+  }
+}
+const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+function drawHud() {
+  $("nFish").textContent = `${got.fish}/${total.fish}`;
+  $("nBone").textContent = `${got.bone}/${total.bone}`;
+  $("clock").textContent = fmt(elapsed);
+}
+function finish() {
+  finished = true; timing = false;
+  $("rTime").textContent = fmt(elapsed);
+  $("rFish").textContent = `${got.fish} / ${total.fish}`;
+  $("rBone").textContent = `${got.bone} / ${total.bone}`;
+  $("goalPanel").hidden = false; $("againBtn").focus();
+  [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => chime(f, 0.22), i * 130));
+}
+function reset() {
+  got = { fish: 0, bone: 0 }; elapsed = 0; timing = false; finished = false;
+  items.forEach(it => { it.got = false; it.el && it.el.classList.remove("got"); });
+  for (const p of Object.values(pets)) { p.s = p.cfg.lead; p.v = 0; p.idle = 99; p.dir = 1; p.jump = -1; }
+  scroller.scrollTop = 0; drawHud();
+}
+
+// ================= 音 =================
+let actx = null, noise = null, soundOn = true;
+function audio() {
+  if (!soundOn) return null;
+  try {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      const n = Math.floor(actx.sampleRate * 0.25); noise = actx.createBuffer(1, n, actx.sampleRate);
+      const ch = noise.getChannelData(0); for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+    }
+    if (actx.state === "suspended") actx.resume();
+    return actx.state === "running" ? actx : null;
+  } catch { return null; }
+}
+// 足音: ノイズを帯域で絞った短い「タッ」。犬は低く重く、猫は高く軽く。走ると大きくなる。
+function stepSound(p, run) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, vol = p.cfg.vol * (run ? 0.3 : 0.07);
+  const src = a.createBufferSource(), bp = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = noise; bp.type = "bandpass"; bp.frequency.value = p.cfg.pitch * (0.9 + Math.random() * 0.2); bp.Q.value = 1.2;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + (run ? 0.09 : 0.05));
+  src.connect(bp).connect(g).connect(a.destination); src.start(t); src.stop(t + 0.12);
+  if (run && p.name === "dog") {
+    const o = a.createOscillator(), og = a.createGain();
+    o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.08);
+    og.gain.setValueAtTime(0.22, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    o.connect(og).connect(a.destination); o.start(t); o.stop(t + 0.1);
+  }
+}
+function chime(f, len = 0.16) {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.type = "triangle"; o.frequency.setValueAtTime(f, t); o.frequency.setValueAtTime(f * 1.5, t + 0.06);
+  g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + len + 0.02);
+}
+function boing() {
+  const a = audio(); if (!a) return;
+  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(760, t + 0.18);
+  g.gain.setValueAtTime(0.13, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.26);
+}
+
+// ================= 進行 =================
+let last = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  const s = clamp(scroller.scrollTop, 0, S_MAX);
+  world.style.transform = `translate3d(0, ${(anchorY - pathY(s)).toFixed(1)}px, 0)`;
+  for (const p of Object.values(pets)) updatePet(p, s, dt);
+  if (started && !finished) {
+    if (!timing && s > 8) timing = true;
+    if (timing) { elapsed += dt; $("clock").textContent = fmt(elapsed); }
+    if (s >= S_MAX - 2 && Math.abs(pets.dog.v) < 60 && Math.abs(pets.rom.v) < 60) finish();
+  }
+  requestAnimationFrame(frame);
+}
+
+stage.addEventListener("click", e => {
+  if (!started || finished || e.target.closest("button")) return;
+  if (pets.rom.jump < 0) { pets.rom.jump = 0; pets.dog.jump = -0.09; pets.rom.idle = pets.dog.idle = 0; boing(); }
+});
+$("sound").addEventListener("click", () => {
+  soundOn = !soundOn; $("sound").setAttribute("aria-pressed", soundOn); $("sound").setAttribute("aria-label", soundOn ? "音を消す" : "音を出す");
+  if (soundOn) chime(880);
+});
+$("sound").setAttribute("aria-label", "音を消す");
+$("startBtn").addEventListener("click", () => {
+  started = true; $("startPanel").hidden = true; scroller.classList.remove("locked");
+  chime(880); scroller.focus({ preventScroll: true });
+});
+$("againBtn").addEventListener("click", () => { $("goalPanel").hidden = true; reset(); scroller.focus({ preventScroll: true }); });
+addEventListener("resize", () => { const s = scroller.scrollTop; buildWorld(); scroller.scrollTop = s; });
+
+// 新しい版に切り替わっても、進み具合を引き継ぐ
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({ s: scroller.scrollTop, got: items.map(i => i.got), elapsed, started }));
+function boot(saved) {
+  buildWorld();
+  if (saved && saved.started && Array.isArray(saved.got)) {
+    items.forEach((it, i) => { if (saved.got[i]) { it.got = true; got[it.kind]++; it.el.classList.add("got"); } });
+    elapsed = saved.elapsed || 0; started = true; $("startPanel").hidden = true; scroller.classList.remove("locked");
+    scroller.scrollTop = saved.s || 0;
+    for (const p of Object.values(pets)) p.s = scroller.scrollTop + p.cfg.lead;
+  }
+  drawHud();
+  requestAnimationFrame(frame);
+}
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
+</script>
+</body>
+</html>
